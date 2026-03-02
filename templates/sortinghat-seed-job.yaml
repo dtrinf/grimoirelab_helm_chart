@@ -1,0 +1,229 @@
+{{- if and .Values.sortinghat.enabled .Values.sortinghat.seeding.enabled (or .Values.sortinghat.organizations .Values.sortinghat.enrollments) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "grimoirelab.sortinghat.fullname" . }}-seed-{{ .Release.Revision }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sortinghat-seed
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: {{ .Values.sortinghat.seeding.backoffLimit }}
+  {{- if .Values.sortinghat.seeding.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ .Values.sortinghat.seeding.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "grimoirelab.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: sortinghat-seed
+    spec:
+      restartPolicy: {{ .Values.sortinghat.seeding.restartPolicy }}
+      {{- include "grimoirelab.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.sortinghat.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: wait-for-sortinghat
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for SortingHat API..."
+              until wget -q -O- "http://{{ include "grimoirelab.sortinghat.fullname" . }}:{{ .Values.sortinghat.service.port }}/identities/" 2>/dev/null; do
+                echo "SortingHat not ready, waiting..."
+                sleep 10
+              done
+              echo "SortingHat API is ready!"
+      containers:
+        - name: seed-orgs
+          image: curlimages/curl:8.5.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- toYaml .Values.sortinghat.seeding.resources | nindent 12 }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              SORTINGHAT_URL="http://{{ include "grimoirelab.sortinghat.fullname" . }}:{{ .Values.sortinghat.service.port }}"
+
+              echo "============================================="
+              echo "  SortingHat Organization & User Seeder"
+              echo "============================================="
+              echo ""
+
+              # --- Helper: execute GraphQL mutation ---
+              graphql_mutation() {
+                local query="$1"
+                local result
+                result=$(curl -s -X POST "${SORTINGHAT_URL}/api/" \
+                  -H "Content-Type: application/json" \
+                  -d "{\"query\": \"${query}\"}" 2>&1)
+                echo "$result"
+              }
+
+              # =============================================
+              # Phase 1: Create Organizations
+              # =============================================
+              echo "--- Phase 1: Creating Organizations ---"
+              echo ""
+
+              ORGS_FILE="/data/organizations.json"
+              if [ -f "$ORGS_FILE" ]; then
+                # Parse organizations using basic JSON parsing
+                ORG_COUNT=$(cat "$ORGS_FILE" | grep -o '"name"' | wc -l | tr -d ' ')
+                echo "Found ${ORG_COUNT} organization(s) to create."
+                echo ""
+
+                # Extract org names
+                ORG_NAMES=$(cat "$ORGS_FILE" | grep -o '"name": *"[^"]*"' | sed 's/"name": *"//;s/"$//')
+
+                IFS=$'\n'
+                for ORG_NAME in $ORG_NAMES; do
+                  echo ">> Creating organization: ${ORG_NAME}"
+                  MUTATION="mutation { addOrganization(name: \\\"${ORG_NAME}\\\") { organization { name } } }"
+                  RESULT=$(graphql_mutation "$MUTATION")
+
+                  if echo "$RESULT" | grep -q '"errors"'; then
+                    if echo "$RESULT" | grep -q 'already exists'; then
+                      echo "   Organization '${ORG_NAME}' already exists, skipping."
+                    else
+                      echo "   WARNING: Error creating '${ORG_NAME}': ${RESULT}"
+                    fi
+                  else
+                    echo "   Organization '${ORG_NAME}' created successfully."
+                  fi
+                done
+                unset IFS
+
+                echo ""
+                echo "--- Phase 1b: Adding Domains ---"
+                echo ""
+
+                # Process domains for each organization
+                # We use a python-free approach: parse the JSON structure
+                {{- range .Values.sortinghat.organizations }}
+                {{- if .domains }}
+                {{- $orgName := .name }}
+                {{- range .domains }}
+                echo ">> Adding domain '{{ .domain }}' to '{{ $orgName }}'"
+                MUTATION="mutation { addDomain(organization: \\\"{{ $orgName }}\\\", domain: \\\"{{ .domain }}\\\", isTopDomain: {{ .isTopDomain | default false }}) { domain { domain } } }"
+                RESULT=$(graphql_mutation "$MUTATION")
+                if echo "$RESULT" | grep -q '"errors"'; then
+                  if echo "$RESULT" | grep -q 'already exists'; then
+                    echo "   Domain '{{ .domain }}' already exists, skipping."
+                  else
+                    echo "   WARNING: ${RESULT}"
+                  fi
+                else
+                  echo "   Domain '{{ .domain }}' added."
+                fi
+                {{- end }}
+                {{- end }}
+                {{- end }}
+
+                echo ""
+                echo "--- Phase 1c: Adding Teams ---"
+                echo ""
+
+                {{- range .Values.sortinghat.organizations }}
+                {{- if .teams }}
+                {{- $orgName := .name }}
+                {{- range .teams }}
+                echo ">> Adding team '{{ . }}' to '{{ $orgName }}'"
+                MUTATION="mutation { addTeam(organization: \\\"{{ $orgName }}\\\", teamName: \\\"{{ . }}\\\") { team { name } } }"
+                RESULT=$(graphql_mutation "$MUTATION")
+                if echo "$RESULT" | grep -q '"errors"'; then
+                  if echo "$RESULT" | grep -q 'already exists'; then
+                    echo "   Team '{{ . }}' already exists, skipping."
+                  else
+                    echo "   WARNING: ${RESULT}"
+                  fi
+                else
+                  echo "   Team '{{ . }}' added."
+                fi
+                {{- end }}
+                {{- end }}
+                {{- end }}
+              fi
+
+              # =============================================
+              # Phase 2: Create Identities & Enrollments
+              # =============================================
+              {{- if .Values.sortinghat.enrollments }}
+              echo ""
+              echo "--- Phase 2: Creating Identities & Enrollments ---"
+              echo ""
+
+              {{- range $i, $enrollment := .Values.sortinghat.enrollments }}
+              echo ">> Processing enrollment {{ add1 $i }}:"
+              {{- $identity := $enrollment.identity }}
+              echo "   Identity: email={{ $identity.email | default "N/A" }}, name={{ $identity.name | default "N/A" }}, username={{ $identity.username | default "N/A" }}"
+              echo "   Organization: {{ $enrollment.organization }}{{ if $enrollment.team }}, Team: {{ $enrollment.team }}{{ end }}"
+
+              # Step 1: Add individual (identity)
+              MUTATION="mutation { addIdentity(source: \\\"{{ $identity.source | default "git" }}\\\"{{- if $identity.email }}, email: \\\"{{ $identity.email }}\\\"{{- end }}{{- if $identity.name }}, name: \\\"{{ $identity.name }}\\\"{{- end }}{{- if $identity.username }}, username: \\\"{{ $identity.username }}\\\"{{- end }}) { uuid } }"
+              RESULT=$(graphql_mutation "$MUTATION")
+
+              UUID=""
+              if echo "$RESULT" | grep -q '"uuid"'; then
+                UUID=$(echo "$RESULT" | grep -o '"uuid":"[^"]*"' | head -1 | sed 's/"uuid":"//;s/"//')
+                echo "   Identity created with UUID: ${UUID}"
+              elif echo "$RESULT" | grep -q 'already exists'; then
+                echo "   Identity already exists, looking up UUID..."
+                # Try to find existing identity
+                QUERY="{ individuals(filters: { {{- if $identity.email }}term: \\\"{{ $identity.email }}\\\"{{- else if $identity.username }}term: \\\"{{ $identity.username }}\\\"{{- else if $identity.name }}term: \\\"{{ $identity.name }}\\\"{{- end }} }) { entities { mk } } }"
+                RESULT=$(graphql_mutation "$QUERY")
+                UUID=$(echo "$RESULT" | grep -o '"mk":"[^"]*"' | head -1 | sed 's/"mk":"//;s/"//')
+                if [ -n "$UUID" ]; then
+                  echo "   Found existing UUID: ${UUID}"
+                else
+                  echo "   WARNING: Could not find existing identity, skipping enrollment."
+                fi
+              else
+                echo "   WARNING: Error creating identity: ${RESULT}"
+              fi
+
+              # Step 2: Enroll in organization
+              if [ -n "$UUID" ]; then
+                FROM_DATE="{{ $enrollment.fromDate | default "1900-01-01T00:00:00+00:00" }}"
+                TO_DATE="{{ $enrollment.toDate | default "2100-01-01T00:00:00+00:00" }}"
+                {{- if $enrollment.team }}
+                MUTATION="mutation { enroll(uuid: \\\"${UUID}\\\", organization: \\\"{{ $enrollment.organization }}\\\", team: \\\"{{ $enrollment.team }}\\\", fromDate: \\\"${FROM_DATE}\\\", toDate: \\\"${TO_DATE}\\\") { uuid } }"
+                {{- else }}
+                MUTATION="mutation { enroll(uuid: \\\"${UUID}\\\", organization: \\\"{{ $enrollment.organization }}\\\", fromDate: \\\"${FROM_DATE}\\\", toDate: \\\"${TO_DATE}\\\") { uuid } }"
+                {{- end }}
+                RESULT=$(graphql_mutation "$MUTATION")
+                if echo "$RESULT" | grep -q '"errors"'; then
+                  if echo "$RESULT" | grep -q 'already exists'; then
+                    echo "   Enrollment already exists, skipping."
+                  else
+                    echo "   WARNING: Error enrolling: ${RESULT}"
+                  fi
+                else
+                  echo "   Enrolled in '{{ $enrollment.organization }}' successfully."
+                fi
+              fi
+              echo ""
+              {{- end }}
+              {{- end }}
+
+              echo "============================================="
+              echo "  Seeding completed!"
+              echo "============================================="
+          volumeMounts:
+            - name: orgs-data
+              mountPath: /data
+      volumes:
+        - name: orgs-data
+          configMap:
+            name: {{ include "grimoirelab.sortinghat.fullname" . }}-orgs
+{{- end }}

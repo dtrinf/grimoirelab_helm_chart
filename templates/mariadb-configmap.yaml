@@ -1,0 +1,13 @@
+{{- if .Values.mariadb.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "grimoirelab.mariadb.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mariadb
+data:
+  custom.cnf: |
+    {{- .Values.mariadb.config | nindent 4 }}
+{{- end }}

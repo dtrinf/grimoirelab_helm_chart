@@ -1,0 +1,58 @@
+{{- if and .Values.sortinghat.enabled .Values.sortinghat.seeding.enabled (or .Values.sortinghat.organizations .Values.sortinghat.enrollments) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "grimoirelab.sortinghat.fullname" . }}-orgs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sortinghat
+data:
+  organizations.json: |
+    {
+      "organizations": [
+        {{- $orgLen := len .Values.sortinghat.organizations }}
+        {{- range $i, $org := .Values.sortinghat.organizations }}
+        {
+          "name": {{ $org.name | quote }},
+          "description": {{ $org.description | default "" | quote }},
+          "domains": [
+            {{- $domLen := len ($org.domains | default list) }}
+            {{- range $j, $domain := ($org.domains | default list) }}
+            {
+              "domain": {{ $domain.domain | quote }},
+              "isTopDomain": {{ $domain.isTopDomain | default false }}
+            }{{- if lt (add1 $j) $domLen }},{{- end }}
+            {{- end }}
+          ],
+          "teams": [
+            {{- $teamLen := len ($org.teams | default list) }}
+            {{- range $k, $team := ($org.teams | default list) }}
+            {{ $team | quote }}{{- if lt (add1 $k) $teamLen }},{{- end }}
+            {{- end }}
+          ]
+        }{{- if lt (add1 $i) $orgLen }},{{- end }}
+        {{- end }}
+      ]
+    }
+  enrollments.json: |
+    {
+      "enrollments": [
+        {{- $enrLen := len (.Values.sortinghat.enrollments | default list) }}
+        {{- range $i, $enrollment := (.Values.sortinghat.enrollments | default list) }}
+        {
+          "identity": {
+            "email": {{ $enrollment.identity.email | default "" | quote }},
+            "name": {{ $enrollment.identity.name | default "" | quote }},
+            "username": {{ $enrollment.identity.username | default "" | quote }},
+            "source": {{ $enrollment.identity.source | default "git" | quote }}
+          },
+          "organization": {{ $enrollment.organization | quote }},
+          "team": {{ $enrollment.team | default "" | quote }},
+          "fromDate": {{ $enrollment.fromDate | default "1900-01-01T00:00:00" | quote }},
+          "toDate": {{ $enrollment.toDate | default "2100-01-01T00:00:00" | quote }}
+        }{{- if lt (add1 $i) $enrLen }},{{- end }}
+        {{- end }}
+      ]
+    }
+{{- end }}

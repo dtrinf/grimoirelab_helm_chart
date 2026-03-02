@@ -1,0 +1,158 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "grimoirelab.mordred.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mordred
+spec:
+  replicas: {{ .Values.grimoirelab.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "grimoirelab.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: mordred
+  template:
+    metadata:
+      labels:
+        {{- include "grimoirelab.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: mordred
+        {{- with .Values.grimoirelab.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/setup: {{ include (print $.Template.BasePath "/mordred-setup-configmap.yaml") . | sha256sum }}
+        checksum/projects: {{ include (print $.Template.BasePath "/mordred-projects-configmap.yaml") . | sha256sum }}
+        {{- if .Values.sortinghat.organizations }}
+        checksum/orgs: {{ include (print $.Template.BasePath "/mordred-orgs-configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.grimoirelab.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "grimoirelab.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "grimoirelab.serviceAccountName" . }}
+      {{- with .Values.grimoirelab.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: wait-for-opensearch
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for OpenSearch..."
+              until wget -q -O- "{{ include "grimoirelab.opensearch.url" . }}/_cluster/health" 2>/dev/null | grep -q '"status"'; do
+                echo "OpenSearch not ready, waiting..."
+                sleep 5
+              done
+              echo "OpenSearch is ready!"
+        {{- if .Values.mariadb.enabled }}
+        - name: wait-for-mariadb
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for MariaDB..."
+              until nc -z {{ include "grimoirelab.mariadb.host" . }} {{ .Values.mariadb.service.port }}; do
+                echo "MariaDB not ready, waiting..."
+                sleep 5
+              done
+              echo "MariaDB is ready!"
+        {{- end }}
+      containers:
+        - name: mordred
+          image: "{{ .Values.grimoirelab.image.repository }}:{{ .Values.grimoirelab.image.tag }}"
+          imagePullPolicy: {{ .Values.grimoirelab.image.pullPolicy }}
+          {{- with .Values.grimoirelab.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          command:
+            - sirmordred
+          args:
+            - -c
+            - /home/grimoire/conf/setup.cfg
+            - /home/grimoire/conf/credentials.cfg
+          env:
+            {{- if or .Values.github.tokens .Values.github.existingSecret }}
+            - name: GITHUB_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "grimoirelab.github.secretName" . }}
+                  key: {{ .Values.github.existingSecretKey | default "tokens" }}
+            {{- end }}
+            - name: SORTINGHAT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "grimoirelab.mariadb.secretName" . }}
+                  key: password
+            {{- with .Values.grimoirelab.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.grimoirelab.resources | nindent 12 }}
+          volumeMounts:
+            - name: setup-config
+              mountPath: /home/grimoire/conf/setup.cfg
+              subPath: setup.cfg
+            - name: projects-config
+              mountPath: /home/grimoire/conf/projects.json
+              subPath: projects.json
+            - name: credentials-config
+              mountPath: /home/grimoire/conf/credentials.cfg
+              subPath: credentials.cfg
+            {{- if .Values.sortinghat.organizations }}
+            - name: orgs-config
+              mountPath: /home/grimoire/conf/orgs.json
+              subPath: orgs.json
+            {{- end }}
+            {{- if .Values.grimoirelab.persistence.enabled }}
+            - name: data
+              mountPath: /home/grimoire/data
+            {{- end }}
+            {{- with .Values.grimoirelab.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      {{- with .Values.grimoirelab.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.grimoirelab.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.grimoirelab.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: setup-config
+          configMap:
+            name: {{ include "grimoirelab.mordred.fullname" . }}-setup
+        - name: projects-config
+          configMap:
+            name: {{ include "grimoirelab.mordred.fullname" . }}-projects
+        - name: credentials-config
+          secret:
+            secretName: {{ include "grimoirelab.mordred.fullname" . }}-credentials
+        {{- if .Values.sortinghat.organizations }}
+        - name: orgs-config
+          configMap:
+            name: {{ include "grimoirelab.mordred.fullname" . }}-orgs
+        {{- end }}
+        {{- if .Values.grimoirelab.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "grimoirelab.mordred.fullname" . }}-data
+        {{- end }}
+        {{- with .Values.grimoirelab.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}

@@ -1,0 +1,19 @@
+{{- if and .Values.redis.enabled .Values.redis.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "grimoirelab.redis.fullname" . }}-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.redis.persistence.size }}
+  {{- if or .Values.global.storageClass .Values.redis.persistence.storageClass }}
+  storageClassName: {{ .Values.global.storageClass | default .Values.redis.persistence.storageClass }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,69 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "grimoirelab.fullname" . }}-default
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "grimoirelab.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow all traffic within the release
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "grimoirelab.selectorLabels" . | nindent 14 }}
+  egress:
+    # Allow DNS
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Allow all traffic within the release
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "grimoirelab.selectorLabels" . | nindent 14 }}
+    # Allow external traffic (GitHub API, etc.)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 80
+          protocol: TCP
+---
+# Allow ingress to OpenSearch Dashboards
+{{- if .Values.opensearchDashboards.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "grimoirelab.dashboards.fullname" . }}-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "grimoirelab.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: dashboards
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: 5601
+          protocol: TCP
+{{- end }}
+{{- end }}

@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "grimoirelab.mordred.fullname" . }}-projects
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mordred
+data:
+  projects.json: |
+    {
+      {{- $allEntries := dict }}
+      {{- /* ---- Public repositories ---- */}}
+      {{- range .Values.github.publicRepos.repositories }}
+      {{- $parts := split "/" . }}
+      {{- $org := $parts._0 }}
+      {{- $repo := $parts._1 }}
+      {{- $existing := get $allEntries $org | default dict }}
+      {{- $gitList := get $existing "git" | default list }}
+      {{- $githubList := get $existing "github" | default list }}
+      {{- $githubRepoList := get $existing "github:repo" | default list }}
+      {{- $_ := set $existing "git" (append $gitList (printf "https://github.com/%s/%s.git" $org $repo)) }}
+      {{- $_ := set $existing "github" (append $githubList (printf "%s/%s" $org $repo)) }}
+      {{- $_ := set $existing "github:repo" (append $githubRepoList (printf "%s/%s" $org $repo)) }}
+      {{- $_ := set $allEntries $org $existing }}
+      {{- end }}
+      {{- /* ---- Public organizations ---- */}}
+      {{- range .Values.github.publicRepos.organizations }}
+      {{- $org := . }}
+      {{- $existing := get $allEntries $org | default dict }}
+      {{- $gitList := get $existing "git" | default list }}
+      {{- $githubList := get $existing "github" | default list }}
+      {{- $githubRepoList := get $existing "github:repo" | default list }}
+      {{- $_ := set $existing "git" (append $gitList (printf "https://github.com/%s" $org)) }}
+      {{- $_ := set $existing "github" (append $githubList (printf "%s --org" $org)) }}
+      {{- $_ := set $existing "github:repo" (append $githubRepoList (printf "%s --org" $org)) }}
+      {{- $_ := set $allEntries $org $existing }}
+      {{- end }}
+      {{- /* ---- Private repositories ---- */}}
+      {{- range .Values.github.privateRepos.repositories }}
+      {{- $parts := split "/" . }}
+      {{- $org := $parts._0 }}
+      {{- $repo := $parts._1 }}
+      {{- $existing := get $allEntries $org | default dict }}
+      {{- $gitList := get $existing "git" | default list }}
+      {{- $githubList := get $existing "github" | default list }}
+      {{- $githubRepoList := get $existing "github:repo" | default list }}
+      {{- $_ := set $existing "git" (append $gitList (printf "https://github.com/%s/%s.git" $org $repo)) }}
+      {{- $_ := set $existing "github" (append $githubList (printf "%s/%s" $org $repo)) }}
+      {{- $_ := set $existing "github:repo" (append $githubRepoList (printf "%s/%s" $org $repo)) }}
+      {{- $_ := set $allEntries $org $existing }}
+      {{- end }}
+      {{- /* ---- Private organizations ---- */}}
+      {{- range .Values.github.privateRepos.organizations }}
+      {{- $org := . }}
+      {{- $existing := get $allEntries $org | default dict }}
+      {{- $gitList := get $existing "git" | default list }}
+      {{- $githubList := get $existing "github" | default list }}
+      {{- $githubRepoList := get $existing "github:repo" | default list }}
+      {{- $_ := set $existing "git" (append $gitList (printf "https://github.com/%s" $org)) }}
+      {{- $_ := set $existing "github" (append $githubList (printf "%s --org" $org)) }}
+      {{- $_ := set $existing "github:repo" (append $githubRepoList (printf "%s --org" $org)) }}
+      {{- $_ := set $allEntries $org $existing }}
+      {{- end }}
+      {{- $i := 0 }}
+      {{- $total := len $allEntries }}
+      {{- range $project, $backends := $allEntries }}
+      "{{ $project }}": {
+        {{- $j := 0 }}
+        {{- $btotal := len $backends }}
+        {{- range $backend, $urls := $backends }}
+        "{{ $backend }}": [
+          {{- $k := 0 }}
+          {{- $utotal := len $urls }}
+          {{- range $url := $urls }}
+          "{{ $url }}"{{- if lt (add1 $k) $utotal }},{{- end }}
+          {{- $k = add1 $k }}
+          {{- end }}
+        ]{{- if lt (add1 $j) $btotal }},{{- end }}
+        {{- $j = add1 $j }}
+        {{- end }}
+      }{{- if lt (add1 $i) $total }},{{- end }}
+      {{- $i = add1 $i }}
+      {{- end }}
+    }

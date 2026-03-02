@@ -1,0 +1,210 @@
+{{- if .Values.sortinghat.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "grimoirelab.sortinghat.fullname" . }}-api
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sortinghat-api
+spec:
+  replicas: {{ .Values.sortinghat.api.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "grimoirelab.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: sortinghat-api
+  template:
+    metadata:
+      labels:
+        {{- include "grimoirelab.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: sortinghat-api
+        {{- with .Values.sortinghat.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.sortinghat.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "grimoirelab.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.sortinghat.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: wait-for-mariadb
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for MariaDB..."
+              until nc -z {{ include "grimoirelab.mariadb.host" . }} {{ .Values.mariadb.service.port }}; do
+                echo "MariaDB not ready, waiting..."
+                sleep 5
+              done
+              echo "MariaDB is ready!"
+      containers:
+        - name: sortinghat
+          image: "{{ .Values.sortinghat.image.repository }}:{{ .Values.sortinghat.image.tag }}"
+          imagePullPolicy: {{ .Values.sortinghat.image.pullPolicy }}
+          {{- with .Values.sortinghat.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: SORTINGHAT_SECRET_KEY
+              {{- if .Values.sortinghat.existingSecretKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.sortinghat.existingSecretKey }}
+                  key: secret-key
+              {{- else }}
+              value: {{ .Values.sortinghat.secretKey | quote }}
+              {{- end }}
+            - name: SORTINGHAT_DB_HOST
+              value: {{ include "grimoirelab.mariadb.host" . }}
+            - name: SORTINGHAT_DB_PORT
+              value: {{ .Values.mariadb.service.port | quote }}
+            - name: SORTINGHAT_DB_DATABASE
+              value: {{ .Values.mariadb.auth.database | quote }}
+            - name: SORTINGHAT_DB_USER
+              value: {{ .Values.mariadb.auth.username | quote }}
+            - name: SORTINGHAT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "grimoirelab.mariadb.secretName" . }}
+                  key: password
+            - name: SORTINGHAT_REDIS_URL
+              value: "redis://{{ include "grimoirelab.redis.host" . }}:{{ .Values.redis.service.port }}/0"
+            - name: SORTINGHAT_ALLOWED_HOST
+              value: "*"
+            - name: SORTINGHAT_CORS_ALLOWED_ORIGINS
+              value: "*"
+          resources:
+            {{- toYaml .Values.sortinghat.api.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /identities/
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 10
+          livenessProbe:
+            httpGet:
+              path: /identities/
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+      {{- with .Values.sortinghat.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.sortinghat.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.sortinghat.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "grimoirelab.sortinghat.fullname" . }}-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sortinghat-worker
+spec:
+  replicas: {{ .Values.sortinghat.worker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "grimoirelab.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: sortinghat-worker
+  template:
+    metadata:
+      labels:
+        {{- include "grimoirelab.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: sortinghat-worker
+    spec:
+      {{- include "grimoirelab.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.sortinghat.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: wait-for-mariadb
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for MariaDB..."
+              until nc -z {{ include "grimoirelab.mariadb.host" . }} {{ .Values.mariadb.service.port }}; do
+                echo "MariaDB not ready, waiting..."
+                sleep 5
+              done
+              echo "MariaDB is ready!"
+      containers:
+        - name: sortinghat-worker
+          image: "{{ .Values.sortinghat.image.repository }}:{{ .Values.sortinghat.image.tag }}"
+          imagePullPolicy: {{ .Values.sortinghat.image.pullPolicy }}
+          {{- with .Values.sortinghat.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          command:
+            - sortinghat-admin
+          args:
+            - rqworker
+          env:
+            - name: SORTINGHAT_SECRET_KEY
+              {{- if .Values.sortinghat.existingSecretKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.sortinghat.existingSecretKey }}
+                  key: secret-key
+              {{- else }}
+              value: {{ .Values.sortinghat.secretKey | quote }}
+              {{- end }}
+            - name: SORTINGHAT_DB_HOST
+              value: {{ include "grimoirelab.mariadb.host" . }}
+            - name: SORTINGHAT_DB_PORT
+              value: {{ .Values.mariadb.service.port | quote }}
+            - name: SORTINGHAT_DB_DATABASE
+              value: {{ .Values.mariadb.auth.database | quote }}
+            - name: SORTINGHAT_DB_USER
+              value: {{ .Values.mariadb.auth.username | quote }}
+            - name: SORTINGHAT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "grimoirelab.mariadb.secretName" . }}
+                  key: password
+            - name: SORTINGHAT_REDIS_URL
+              value: "redis://{{ include "grimoirelab.redis.host" . }}:{{ .Values.redis.service.port }}/0"
+          resources:
+            {{- toYaml .Values.sortinghat.worker.resources | nindent 12 }}
+      {{- with .Values.sortinghat.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.sortinghat.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.sortinghat.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

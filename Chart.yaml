@@ -1,0 +1,20 @@
+apiVersion: v2
+name: grimoirelab
+description: A Helm chart for deploying GrimoireLab - open source software development analytics platform
+type: application
+version: 0.1.0
+appVersion: "0.22.0"
+keywords:
+  - grimoirelab
+  - analytics
+  - software-development
+  - github
+  - git
+  - opensearch
+  - chaoss
+home: https://chaoss.github.io/grimoirelab/
+sources:
+  - https://github.com/chaoss/grimoirelab
+maintainers:
+  - name: David Trigo
+icon: https://chaoss.github.io/grimoirelab/assets/images/logo.png

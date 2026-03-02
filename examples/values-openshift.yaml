@@ -1,0 +1,113 @@
+## Example: OpenShift deployment with Routes and restricted SCCs
+openshift:
+  enabled: true
+  route:
+    enabled: true
+    host: "grimoirelab.apps.mycluster.example.com"
+    tls:
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect
+
+github:
+  tokens:
+    - "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+  publicRepos:
+    repositories:
+      - "chaoss/grimoirelab"
+    organizations:
+      - "chaoss"
+
+  privateRepos:
+    repositories:
+      - "mycompany/private-repo"
+    organizations:
+      - "mycompany"
+
+## OpenSearch - disable sysctl init on OpenShift (requires privileged)
+opensearch:
+  sysctlInit:
+    enabled: false
+  ## OpenShift assigns UIDs dynamically; don't force specific UID
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: null
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  persistence:
+    size: 50Gi
+
+## MariaDB - let OpenShift assign UID
+mariadb:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: null
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  auth:
+    rootPassword: "change-me"
+    password: "change-me"
+
+## GrimoireLab - let OpenShift assign UID
+grimoirelab:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: null
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop:
+        - ALL
+
+## Redis - let OpenShift assign UID
+redis:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: null
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+## SortingHat - let OpenShift assign UID
+sortinghat:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: null
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+## OpenSearch Dashboards - let OpenShift assign UID
+opensearchDashboards:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: null
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+dataResiliency:
+  enabled: true
+  indexReplicas: 1
+
+networkPolicy:
+  enabled: true

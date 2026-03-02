@@ -1,0 +1,128 @@
+================================================================================
+  GrimoireLab has been deployed!
+================================================================================
+
+Release: {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+
+Components deployed:
+  - GrimoireLab (SirMordred) orchestrator
+  {{- if .Values.opensearch.enabled }}
+  - OpenSearch (data store)
+  {{- end }}
+  {{- if .Values.opensearchDashboards.enabled }}
+  - OpenSearch Dashboards (visualization)
+  {{- end }}
+  {{- if .Values.mariadb.enabled }}
+  - MariaDB (identity database)
+  {{- end }}
+  {{- if .Values.redis.enabled }}
+  - Redis (task queue)
+  {{- end }}
+  {{- if .Values.sortinghat.enabled }}
+  - SortingHat (identity management)
+  {{- end }}
+
+{{- if .Values.opensearchDashboards.enabled }}
+
+================================================================================
+  Access OpenSearch Dashboards
+================================================================================
+
+{{- if and .Values.openshift.enabled .Values.openshift.route.enabled }}
+
+  OpenShift Route:
+    oc get route {{ include "grimoirelab.dashboards.fullname" . }} -n {{ .Release.Namespace }}
+
+{{- else if .Values.opensearchDashboards.ingress.enabled }}
+
+  Ingress:
+  {{- range .Values.opensearchDashboards.ingress.hosts }}
+    http{{ if $.Values.opensearchDashboards.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+
+{{- else }}
+
+  Port-forward to access the dashboards:
+    kubectl port-forward svc/{{ include "grimoirelab.dashboards.fullname" . }} 5601:{{ .Values.opensearchDashboards.service.port }} -n {{ .Release.Namespace }}
+
+  Then open: http://localhost:5601
+
+{{- end }}
+{{- end }}
+
+================================================================================
+  GitHub Configuration
+================================================================================
+
+{{- if or .Values.github.publicRepos.repositories .Values.github.publicRepos.organizations }}
+
+  Public repositories/organizations configured:
+  {{- range .Values.github.publicRepos.repositories }}
+    - {{ . }}
+  {{- end }}
+  {{- range .Values.github.publicRepos.organizations }}
+    - {{ . }} (organization)
+  {{- end }}
+{{- end }}
+
+{{- if or .Values.github.privateRepos.repositories .Values.github.privateRepos.organizations }}
+
+  Private repositories/organizations configured:
+  {{- range .Values.github.privateRepos.repositories }}
+    - {{ . }}
+  {{- end }}
+  {{- range .Values.github.privateRepos.organizations }}
+    - {{ . }} (organization)
+  {{- end }}
+{{- end }}
+
+{{- if or .Values.github.tokens .Values.github.existingSecret }}
+
+  GitHub authentication: CONFIGURED
+  {{- if .Values.github.tokens }}
+  Tokens provided: {{ len .Values.github.tokens }}
+  {{- end }}
+{{- else }}
+
+  WARNING: No GitHub tokens configured.
+  Public repos will work but may hit API rate limits.
+  Private repos REQUIRE tokens to function.
+
+  To add tokens, upgrade with:
+    helm upgrade {{ .Release.Name }} . --set github.tokens[0]=ghp_your_token_here
+{{- end }}
+
+{{- if .Values.dataResiliency.enabled }}
+
+================================================================================
+  Data Resiliency
+================================================================================
+
+  Persistent storage: ENABLED
+  {{- if .Values.dataResiliency.backup.enabled }}
+  Automated backups: ENABLED ({{ .Values.dataResiliency.backup.schedule }})
+  Backup type: {{ .Values.dataResiliency.backup.repositoryType }}
+  Retention: {{ .Values.dataResiliency.backup.retentionCount }} snapshots
+  {{- else }}
+  Automated backups: DISABLED
+  {{- end }}
+  Index replicas: {{ .Values.dataResiliency.indexReplicas }}
+  Index shards: {{ .Values.dataResiliency.indexShards }}
+{{- end }}
+
+================================================================================
+  Useful Commands
+================================================================================
+
+  Check pod status:
+    kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+  View Mordred logs:
+    kubectl logs -f deployment/{{ include "grimoirelab.mordred.fullname" . }} -n {{ .Release.Namespace }}
+
+  Check OpenSearch health:
+    kubectl exec -it {{ include "grimoirelab.opensearch.fullname" . }}-0 -n {{ .Release.Namespace }} -- \
+      curl -s localhost:9200/_cluster/health | python3 -m json.tool
+
+================================================================================

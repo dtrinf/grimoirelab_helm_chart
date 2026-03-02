@@ -1,0 +1,103 @@
+## Example: Full data resiliency with backups, replicas, and persistent storage
+github:
+  tokens:
+    - "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    - "ghp_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+
+  publicRepos:
+    repositories:
+      - "chaoss/grimoirelab"
+    organizations:
+      - "chaoss"
+
+  privateRepos:
+    repositories:
+      - "mycompany/core-platform"
+    organizations:
+      - "mycompany"
+
+## Data resiliency configuration
+dataResiliency:
+  enabled: true
+  indexReplicas: 1
+  indexShards: 2
+  backup:
+    enabled: true
+    schedule: "0 2 * * *"    # Daily at 2 AM
+    repositoryName: "grimoirelab-backups"
+    repositoryType: "fs"     # or "s3" for cloud storage
+    fsPath: "/snapshots"
+    retentionCount: 7        # Keep last 7 snapshots
+    persistence:
+      enabled: true
+      size: 100Gi
+
+    ## For S3-based backups, uncomment:
+    # repositoryType: "s3"
+    # s3:
+    #   bucket: "my-backup-bucket"
+    #   region: "us-east-1"
+    #   basePath: "grimoirelab-snapshots"
+    #   existingSecret: "s3-credentials"
+
+## Production-grade OpenSearch
+opensearch:
+  replicas: 3
+  heapSize: "2g"
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+  persistence:
+    size: 100Gi
+  ## Anti-affinity to spread across nodes
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: opensearch
+            topologyKey: kubernetes.io/hostname
+
+## Production-grade MariaDB
+mariadb:
+  auth:
+    rootPassword: "strong-root-password"
+    password: "strong-user-password"
+    ## Or use existing secret:
+    # existingSecret: "mariadb-credentials"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  persistence:
+    size: 20Gi
+
+## Production-grade GrimoireLab
+grimoirelab:
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+  persistence:
+    size: 20Gi
+
+## Enable PDB
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+## Enable network policies
+networkPolicy:
+  enabled: true

@@ -1,0 +1,20 @@
+{{- if .Values.sortinghat.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "grimoirelab.sortinghat.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sortinghat
+spec:
+  type: {{ .Values.sortinghat.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.sortinghat.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "grimoirelab.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: sortinghat-api
+{{- end }}

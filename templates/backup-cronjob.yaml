@@ -1,0 +1,104 @@
+{{- if and .Values.dataResiliency.enabled .Values.dataResiliency.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "grimoirelab.opensearch.fullname" . }}-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.dataResiliency.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "grimoirelab.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: snapshot
+              image: curlimages/curl:8.5.0
+              imagePullPolicy: IfNotPresent
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  OPENSEARCH_URL="{{ include "grimoirelab.opensearch.url" . }}"
+                  REPO_NAME="{{ .Values.dataResiliency.backup.repositoryName }}"
+                  SNAPSHOT_NAME="snapshot-$(date +%Y%m%d-%H%M%S)"
+
+                  echo "=== Creating snapshot repository if not exists ==="
+                  {{- if eq .Values.dataResiliency.backup.repositoryType "fs" }}
+                  curl -s -X PUT "${OPENSEARCH_URL}/_snapshot/${REPO_NAME}" \
+                    -H 'Content-Type: application/json' \
+                    -d '{
+                      "type": "fs",
+                      "settings": {
+                        "location": "{{ .Values.dataResiliency.backup.fsPath }}"
+                      }
+                    }' || true
+                  {{- else if eq .Values.dataResiliency.backup.repositoryType "s3" }}
+                  curl -s -X PUT "${OPENSEARCH_URL}/_snapshot/${REPO_NAME}" \
+                    -H 'Content-Type: application/json' \
+                    -d '{
+                      "type": "s3",
+                      "settings": {
+                        "bucket": "{{ .Values.dataResiliency.backup.s3.bucket }}",
+                        "region": "{{ .Values.dataResiliency.backup.s3.region }}",
+                        "base_path": "{{ .Values.dataResiliency.backup.s3.basePath }}"
+                      }
+                    }' || true
+                  {{- end }}
+
+                  echo "=== Creating snapshot: ${SNAPSHOT_NAME} ==="
+                  curl -s -X PUT "${OPENSEARCH_URL}/_snapshot/${REPO_NAME}/${SNAPSHOT_NAME}?wait_for_completion=true" \
+                    -H 'Content-Type: application/json' \
+                    -d '{
+                      "indices": "*",
+                      "ignore_unavailable": true,
+                      "include_global_state": false
+                    }'
+
+                  echo ""
+                  echo "=== Cleaning old snapshots (keeping last {{ .Values.dataResiliency.backup.retentionCount }}) ==="
+                  SNAPSHOTS=$(curl -s "${OPENSEARCH_URL}/_snapshot/${REPO_NAME}/_all" | \
+                    grep -o '"snapshot":"[^"]*"' | \
+                    sed 's/"snapshot":"//;s/"//' | \
+                    sort | \
+                    head -n -{{ .Values.dataResiliency.backup.retentionCount }})
+
+                  for SNAP in ${SNAPSHOTS}; do
+                    echo "Deleting old snapshot: ${SNAP}"
+                    curl -s -X DELETE "${OPENSEARCH_URL}/_snapshot/${REPO_NAME}/${SNAP}"
+                  done
+
+                  echo ""
+                  echo "=== Backup completed ==="
+---
+{{- if and (eq .Values.dataResiliency.backup.repositoryType "fs") .Values.dataResiliency.backup.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "grimoirelab.opensearch.fullname" . }}-snapshots
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.dataResiliency.backup.persistence.size }}
+  {{- if or .Values.global.storageClass .Values.dataResiliency.backup.persistence.storageClass }}
+  storageClassName: {{ .Values.global.storageClass | default .Values.dataResiliency.backup.persistence.storageClass }}
+  {{- end }}
+{{- end }}
+{{- end }}

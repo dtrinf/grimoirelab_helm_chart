@@ -1,0 +1,24 @@
+{{- if and .Values.sortinghat.enabled .Values.sortinghat.organizations }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "grimoirelab.mordred.fullname" . }}-orgs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mordred
+data:
+  orgs.json: |
+    {
+      {{- $orgLen := len .Values.sortinghat.organizations }}
+      {{- $i := 0 }}
+      {{- range .Values.sortinghat.organizations }}
+      {{- if .domains }}
+      {{- range .domains }}
+      "{{ .domain }}": "{{ $.name | default "" }}"{{- if lt (add1 $i) $orgLen }},{{- end }}
+      {{- end }}
+      {{- end }}
+      {{- $i = add1 $i }}
+      {{- end }}
+    }
+{{- end }}

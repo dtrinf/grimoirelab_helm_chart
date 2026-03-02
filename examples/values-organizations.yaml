@@ -1,0 +1,123 @@
+## Example: Dynamic organizations with user enrollments
+##
+## This example demonstrates how to:
+## 1. Define organizations with domains and teams
+## 2. Assign users/identities to organizations
+## 3. Use domain-based auto-affiliation
+##
+## Install with:
+##   helm install grimoirelab . -f examples/values-organizations.yaml
+
+github:
+  tokens:
+    - "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+  publicRepos:
+    repositories:
+      - "chaoss/grimoirelab"
+    organizations:
+      - "chaoss"
+
+## ---------------------------------------------------------------------------
+## Organizations & User Enrollments
+## ---------------------------------------------------------------------------
+sortinghat:
+  enabled: true
+
+  ## Define organizations that will be seeded into SortingHat.
+  ## Domains are used for automatic email-based affiliation:
+  ##   e.g., any commit by dev@mycompany.com → affiliated to "MyCompany"
+  organizations:
+    - name: "MyCompany"
+      description: "My Company Inc."
+      domains:
+        - domain: "mycompany.com"
+          isTopDomain: false
+        - domain: "mycompany.io"
+          isTopDomain: false
+      teams:
+        - "Engineering"
+        - "DevOps"
+        - "Security"
+        - "Data Platform"
+
+    - name: "PartnerCorp"
+      description: "Partner Corporation"
+      domains:
+        - domain: "partnercorp.com"
+          isTopDomain: false
+      teams:
+        - "Development"
+        - "QA"
+
+    - name: "CHAOSS"
+      description: "CHAOSS Community"
+      domains:
+        - domain: "chaoss.community"
+          isTopDomain: false
+      teams:
+        - "GrimoireLab"
+        - "Augur"
+        - "Metrics"
+
+    - name: "Independent"
+      description: "Independent contributors"
+      domains: []
+      teams: []
+
+  ## Assign users to organizations with optional team and date range.
+  ## Users are identified by at least one of: email, username, or name.
+  enrollments:
+    # Developer identified by email, assigned to MyCompany Engineering team
+    - identity:
+        email: "alice@mycompany.com"
+        name: "Alice Smith"
+        source: "git"
+      organization: "MyCompany"
+      team: "Engineering"
+
+    # Developer identified by GitHub username
+    - identity:
+        username: "bob-devops"
+        email: "bob@mycompany.com"
+        source: "github"
+      organization: "MyCompany"
+      team: "DevOps"
+
+    # Contributor who moved between organizations (use date ranges)
+    - identity:
+        email: "charlie@example.com"
+        name: "Charlie Brown"
+        source: "git"
+      organization: "PartnerCorp"
+      team: "Development"
+      fromDate: "2020-01-01T00:00:00"
+      toDate: "2023-06-30T23:59:59"
+
+    - identity:
+        email: "charlie@mycompany.com"
+        name: "Charlie Brown"
+        source: "git"
+      organization: "MyCompany"
+      team: "Engineering"
+      fromDate: "2023-07-01T00:00:00"
+
+    # Community contributor
+    - identity:
+        username: "community-contributor"
+        source: "github"
+      organization: "CHAOSS"
+      team: "GrimoireLab"
+
+    # Independent contributor (no team)
+    - identity:
+        email: "freelancer@gmail.com"
+        name: "Dana Freelancer"
+        source: "git"
+      organization: "Independent"
+
+  ## Seeding job configuration
+  seeding:
+    enabled: true
+    backoffLimit: 5
+    ttlSecondsAfterFinished: 600

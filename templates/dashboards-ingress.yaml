@@ -1,0 +1,45 @@
+{{- if and .Values.opensearchDashboards.enabled .Values.opensearchDashboards.ingress.enabled (not .Values.openshift.enabled) }}
+{{- $fullName := include "grimoirelab.dashboards.fullname" . -}}
+{{- $svcPort := .Values.opensearchDashboards.service.port -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dashboards
+  {{- with .Values.opensearchDashboards.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.opensearchDashboards.ingress.className }}
+  ingressClassName: {{ .Values.opensearchDashboards.ingress.className }}
+  {{- end }}
+  {{- if .Values.opensearchDashboards.ingress.tls }}
+  tls:
+    {{- range .Values.opensearchDashboards.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .secretName }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range .Values.opensearchDashboards.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $fullName }}
+                port:
+                  number: {{ $svcPort }}
+          {{- end }}
+    {{- end }}
+{{- end }}

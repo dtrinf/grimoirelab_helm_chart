@@ -1,0 +1,596 @@
+## =============================================================================
+## GrimoireLab Helm Chart - values.yaml
+## =============================================================================
+## This chart deploys GrimoireLab with support for:
+##   - Public GitHub repositories and organizations
+##   - Private GitHub repositories and organizations (token-based auth)
+##   - Data resiliency (persistent storage, replicas, backups)
+##   - Kubernetes and OpenShift compatibility
+## =============================================================================
+
+## ---------------------------------------------------------------------------
+## Global settings
+## ---------------------------------------------------------------------------
+global:
+  ## Image pull secrets for private registries
+  imagePullSecrets: []
+  ## Storage class override for all PVCs
+  storageClass: ""
+
+## ---------------------------------------------------------------------------
+## OpenShift compatibility
+## ---------------------------------------------------------------------------
+openshift:
+  ## Enable OpenShift-specific configurations (SecurityContextConstraints, Routes)
+  enabled: false
+  ## Create a Route instead of an Ingress for OpenSearch Dashboards
+  route:
+    enabled: false
+    host: ""
+    ## TLS termination: edge, reencrypt, passthrough
+    tls:
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect
+
+## ---------------------------------------------------------------------------
+## GrimoireLab (SirMordred orchestrator)
+## ---------------------------------------------------------------------------
+grimoirelab:
+  image:
+    repository: grimoirelab/grimoirelab
+    tag: "0.22.0"
+    pullPolicy: IfNotPresent
+
+  ## Number of replicas (only 1 recommended for the orchestrator)
+  replicaCount: 1
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+  ## Node selector, tolerations, affinity
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  ## Pod annotations and labels
+  podAnnotations: {}
+  podLabels: {}
+
+  ## Service account
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+
+  ## Pod security context (non-root for OpenShift compat)
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop:
+        - ALL
+
+  ## Persistence for raw data cache / logs
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    annotations: {}
+
+  ## Extra environment variables
+  extraEnv: []
+  ## Extra volume mounts
+  extraVolumeMounts: []
+  ## Extra volumes
+  extraVolumes: []
+
+## ---------------------------------------------------------------------------
+## GitHub Configuration
+## ---------------------------------------------------------------------------
+github:
+  ## -------------------------------------------------------------------------
+  ## Authentication for Private Repositories
+  ## -------------------------------------------------------------------------
+  ## GitHub personal access tokens (PATs).
+  ## Multiple tokens enable rate-limit rotation.
+  ## For public repos you can leave these empty, but adding tokens avoids
+  ## GitHub API rate limits.
+  tokens: []
+  # tokens:
+  #   - "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  #   - "ghp_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+
+  ## Reference an existing Kubernetes Secret containing GitHub tokens.
+  ## The secret must have a key "tokens" with newline-separated token values.
+  existingSecret: ""
+  existingSecretKey: "tokens"
+
+  ## -------------------------------------------------------------------------
+  ## Public Repositories & Organizations
+  ## -------------------------------------------------------------------------
+  publicRepos:
+    ## List of individual public repos (owner/repo format)
+    repositories: []
+    # repositories:
+    #   - "chaoss/grimoirelab"
+    #   - "kubernetes/kubernetes"
+
+    ## List of public GitHub organizations (all repos will be collected)
+    organizations: []
+    # organizations:
+    #   - "chaoss"
+    #   - "cncf"
+
+  ## -------------------------------------------------------------------------
+  ## Private Repositories & Organizations
+  ## -------------------------------------------------------------------------
+  privateRepos:
+    ## List of individual private repos (owner/repo format)
+    ## Requires at least one token in github.tokens or github.existingSecret
+    repositories: []
+    # repositories:
+    #   - "mycompany/private-repo"
+
+    ## List of private GitHub organizations
+    ## Requires at least one token with org-level access
+    organizations: []
+    # organizations:
+    #   - "mycompany"
+
+  ## -------------------------------------------------------------------------
+  ## Collection settings
+  ## -------------------------------------------------------------------------
+  ## Backends to enable: git, github (issues/PRs), github:repo (repo metadata)
+  backends:
+    git: true
+    github: true
+    githubRepo: true
+    githubQM: false
+
+  ## Sleep time between collection cycles (seconds)
+  sleepTime: 3600
+
+  ## Number of items to collect per API call
+  maxItems: 100
+
+  ## Whether to collect GitHub issues
+  collectIssues: true
+  ## Whether to collect GitHub pull requests
+  collectPullRequests: true
+
+## ---------------------------------------------------------------------------
+## Data Resiliency Configuration
+## ---------------------------------------------------------------------------
+dataResiliency:
+  ## Enable data resiliency features
+  enabled: true
+
+  ## -------------------------------------------------------------------------
+  ## OpenSearch snapshot/backup configuration
+  ## -------------------------------------------------------------------------
+  backup:
+    enabled: false
+    ## Schedule in cron format
+    schedule: "0 2 * * *"
+    ## Snapshot repository name
+    repositoryName: "grimoirelab-backups"
+    ## Snapshot repository type: fs, s3, gcs, azure
+    repositoryType: "fs"
+    ## For fs type:
+    fsPath: "/snapshots"
+    ## For S3 type:
+    s3:
+      bucket: ""
+      region: "us-east-1"
+      basePath: "grimoirelab-snapshots"
+      ## Reference an existing secret with keys: access-key, secret-key
+      existingSecret: ""
+    ## Retention: number of snapshots to keep
+    retentionCount: 7
+    ## Persistence for snapshot storage (fs type)
+    persistence:
+      enabled: true
+      storageClass: ""
+      size: 50Gi
+
+  ## -------------------------------------------------------------------------
+  ## Index replication settings
+  ## -------------------------------------------------------------------------
+  indexReplicas: 1
+  indexShards: 1
+
+## ---------------------------------------------------------------------------
+## OpenSearch (Elasticsearch-compatible data store)
+## ---------------------------------------------------------------------------
+opensearch:
+  enabled: true
+  image:
+    repository: opensearchproject/opensearch
+    tag: "2.17.1"
+    pullPolicy: IfNotPresent
+
+  replicas: 1
+
+  ## Java heap size (should be ~50% of memory limit)
+  heapSize: "1g"
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+  ## Disable OpenSearch security plugin for simpler setup
+  ## In production, enable and configure TLS
+  securityPlugin:
+    enabled: false
+
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 50Gi
+    annotations: {}
+
+  service:
+    type: ClusterIP
+    port: 9200
+    transportPort: 9300
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  ## Sysctl init container for vm.max_map_count (disabled on OpenShift)
+  sysctlInit:
+    enabled: true
+
+  ## Extra environment variables
+  extraEnv: []
+
+## ---------------------------------------------------------------------------
+## OpenSearch Dashboards (Kibana-compatible visualization)
+## ---------------------------------------------------------------------------
+opensearchDashboards:
+  enabled: true
+  image:
+    repository: opensearchproject/opensearch-dashboards
+    tag: "2.17.1"
+    pullPolicy: IfNotPresent
+
+  replicaCount: 1
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+
+  service:
+    type: ClusterIP
+    port: 5601
+
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    # kubernetes.io/ingress.class: nginx
+    hosts:
+      - host: grimoirelab.local
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+    # - secretName: grimoirelab-tls
+    #   hosts:
+    #     - grimoirelab.local
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  extraEnv: []
+
+## ---------------------------------------------------------------------------
+## MariaDB (SortingHat identity database)
+## ---------------------------------------------------------------------------
+mariadb:
+  enabled: true
+  image:
+    repository: mariadb
+    tag: "10.11"
+    pullPolicy: IfNotPresent
+
+  ## Database credentials
+  auth:
+    rootPassword: "grimoirelab"
+    database: "sortinghat_db"
+    username: "grimoirelab"
+    password: "grimoirelab"
+    ## Use an existing secret instead (keys: root-password, password)
+    existingSecret: ""
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    annotations: {}
+
+  service:
+    type: ClusterIP
+    port: 3306
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  podSecurityContext:
+    fsGroup: 999
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  ## Custom MariaDB configuration
+  config: |
+    [mysqld]
+    max_allowed_packet=256M
+    innodb_buffer_pool_size=512M
+    character-set-server=utf8mb4
+    collation-server=utf8mb4_unicode_ci
+    wait_timeout=28800
+    interactive_timeout=28800
+
+  extraEnv: []
+
+## ---------------------------------------------------------------------------
+## Redis (optional, for SortingHat task queue)
+## ---------------------------------------------------------------------------
+redis:
+  enabled: true
+  image:
+    repository: redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: 2Gi
+
+  service:
+    type: ClusterIP
+    port: 6379
+
+  podSecurityContext:
+    fsGroup: 999
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+## ---------------------------------------------------------------------------
+## SortingHat (Identity management)
+## ---------------------------------------------------------------------------
+sortinghat:
+  enabled: true
+  image:
+    repository: grimoirelab/sortinghat
+    tag: "0.22.0"
+    pullPolicy: IfNotPresent
+
+  ## Worker (background tasks)
+  worker:
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 2Gi
+
+  ## API server
+  api:
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 2Gi
+
+  service:
+    type: ClusterIP
+    port: 8000
+
+  ## Secret key for Django
+  secretKey: "change-me-in-production"
+  ## Use an existing secret (key: secret-key)
+  existingSecretKey: ""
+
+  ## -------------------------------------------------------------------------
+  ## Dynamic Organizations
+  ## -------------------------------------------------------------------------
+  ## Define organizations that will be seeded into SortingHat on deployment.
+  ## Each organization can have domains (for automatic affiliation) and teams.
+  organizations: []
+  # organizations:
+  #   - name: "MyCompany"
+  #     description: "My Company Inc."
+  #     ## Domains used to auto-affiliate identities by email
+  #     domains:
+  #       - domain: "mycompany.com"
+  #         isTopDomain: false
+  #       - domain: "mycompany.io"
+  #         isTopDomain: false
+  #     ## Teams within the organization
+  #     teams:
+  #       - "Engineering"
+  #       - "DevOps"
+  #       - "Security"
+  #   - name: "CHAOSS"
+  #     description: "CHAOSS Community"
+  #     domains:
+  #       - domain: "chaoss.community"
+  #         isTopDomain: false
+  #     teams:
+  #       - "GrimoireLab"
+  #       - "Augur"
+  #   - name: "Independent"
+  #     description: "Independent contributors"
+  #     domains: []
+  #     teams: []
+
+  ## -------------------------------------------------------------------------
+  ## User Enrollments (User-to-Organization assignments)
+  ## -------------------------------------------------------------------------
+  ## Assign users/identities to organizations with optional date ranges.
+  ## Users are identified by email, username, or name.
+  ## If fromDate/toDate are omitted, enrollment covers all time.
+  enrollments: []
+  # enrollments:
+  #   - identity:
+  #       ## At least one of: email, username, name
+  #       email: "dev@mycompany.com"
+  #       name: "Jane Developer"
+  #       username: "janedev"
+  #       ## Source of the identity (e.g., git, github)
+  #       source: "git"
+  #     organization: "MyCompany"
+  #     ## Optional team within the organization
+  #     team: "Engineering"
+  #     ## Optional date range (ISO 8601)
+  #     fromDate: "2020-01-01T00:00:00"
+  #     toDate: "2099-01-01T00:00:00"
+  #   - identity:
+  #       email: "contributor@example.org"
+  #       source: "github"
+  #     organization: "CHAOSS"
+  #   - identity:
+  #       username: "octocat"
+  #       source: "github"
+  #     organization: "Independent"
+
+  ## -------------------------------------------------------------------------
+  ## Seeding Job Configuration
+  ## -------------------------------------------------------------------------
+  ## The seeding job runs once after deployment to load organizations
+  ## and enrollments into SortingHat.
+  seeding:
+    ## Enable the seeding job
+    enabled: true
+    ## Restart policy for the seeding job
+    restartPolicy: OnFailure
+    ## Number of retries before considering the job failed
+    backoffLimit: 5
+    ## TTL (seconds) to clean up finished jobs (0 = never clean up)
+    ttlSecondsAfterFinished: 300
+    ## Resources for the seeding job
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+## ---------------------------------------------------------------------------
+## Network Policies
+## ---------------------------------------------------------------------------
+networkPolicy:
+  enabled: false
+
+## ---------------------------------------------------------------------------
+## Pod Disruption Budgets
+## ---------------------------------------------------------------------------
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1

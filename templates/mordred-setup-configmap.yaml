@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "grimoirelab.mordred.fullname" . }}-setup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mordred
+data:
+  setup.cfg: |
+    [general]
+    short_name = GrimoireLab
+    update = true
+    min_update_delay = 60
+    debug = false
+    logs_dir = /home/grimoire/logs
+    bulk_size = 100
+
+    [projects]
+    projects_file = /home/grimoire/conf/projects.json
+
+    [es_collection]
+    url = {{ include "grimoirelab.opensearch.url" . }}
+
+    [es_enrichment]
+    url = {{ include "grimoirelab.opensearch.url" . }}
+    autorefresh = true
+
+    [sortinghat]
+    host = {{ include "grimoirelab.mariadb.host" . }}
+    user = {{ .Values.mariadb.auth.username }}
+    database = {{ .Values.mariadb.auth.database }}
+    port = {{ .Values.mariadb.service.port }}
+    load_orgs = true
+    {{- if .Values.sortinghat.organizations }}
+    orgs_file = /home/grimoire/conf/orgs.json
+    {{- end }}
+    unaffiliated_group = Unknown
+    affiliate = true
+    autoprofile = [customer,git,github]
+    matching = [email]
+    sleep_for = 120
+
+    {{- if .Values.opensearchDashboards.enabled }}
+    [panels]
+    kibiter_url = http://{{ include "grimoirelab.dashboards.fullname" . }}:{{ .Values.opensearchDashboards.service.port }}
+    kibiter_version = 6.8.6
+    community = true
+    {{- end }}
+
+    [phases]
+    collection = true
+    identities = true
+    enrichment = true
+    {{- if .Values.opensearchDashboards.enabled }}
+    panels = true
+    {{- else }}
+    panels = false
+    {{- end }}
+
+    {{- if .Values.github.backends.git }}
+    [git]
+    raw_index = git_raw
+    enriched_index = git_enriched
+    latest-items = true
+    studies = [enrich_demography:git, enrich_areas_of_code:git, enrich_onion:git]
+
+    [enrich_demography:git]
+
+    [enrich_areas_of_code:git]
+    in_index = git_raw
+    out_index = git_aoc_enriched
+
+    [enrich_onion:git]
+    in_index = git_enriched
+    out_index = git_onion_enriched
+    contribs_field = hash
+    {{- end }}
+
+    {{- if .Values.github.backends.github }}
+    [github:issue]
+    raw_index = github_issues_raw
+    enriched_index = github_issues_enriched
+    category = issue
+    sleep-for-rate = true
+    no-archive = true
+
+    [github:pull]
+    raw_index = github_pulls_raw
+    enriched_index = github_pulls_enriched
+    category = pull_request
+    sleep-for-rate = true
+    no-archive = true
+
+    [github2:issue]
+    raw_index = github2_issues_raw
+    enriched_index = github2_issues_enriched
+    category = issue
+    sleep-for-rate = true
+    no-archive = true
+
+    [github2:pull]
+    raw_index = github2_pulls_raw
+    enriched_index = github2_pulls_enriched
+    category = pull_request
+    sleep-for-rate = true
+    no-archive = true
+    {{- end }}
+
+    {{- if .Values.github.backends.githubRepo }}
+    [github:repo]
+    raw_index = github_repo_raw
+    enriched_index = github_repo_enriched
+    category = repository
+    sleep-for-rate = true
+    no-archive = true
+    {{- end }}
+
+    {{- if .Values.github.backends.githubQM }}
+    [githubqm]
+    raw_index = github_qm_raw
+    enriched_index = github_qm_enriched
+    sleep-for-rate = true
+    {{- end }}

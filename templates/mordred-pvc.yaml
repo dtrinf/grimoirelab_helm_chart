@@ -1,0 +1,23 @@
+{{- if .Values.grimoirelab.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "grimoirelab.mordred.fullname" . }}-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "grimoirelab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mordred
+  {{- with .Values.grimoirelab.persistence.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml .Values.grimoirelab.persistence.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.grimoirelab.persistence.size }}
+  {{- if or .Values.global.storageClass .Values.grimoirelab.persistence.storageClass }}
+  storageClassName: {{ .Values.global.storageClass | default .Values.grimoirelab.persistence.storageClass }}
+  {{- end }}
+{{- end }}

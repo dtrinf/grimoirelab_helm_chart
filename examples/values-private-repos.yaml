@@ -1,0 +1,48 @@
+## Example: Private GitHub repositories (token required)
+github:
+  ## GitHub Personal Access Tokens for private repo access
+  ## Tokens need 'repo' scope for full private repository access
+  tokens:
+    - "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    # Add more tokens for rate-limit rotation:
+    # - "ghp_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+
+  ## Or reference an existing Kubernetes secret:
+  # existingSecret: "my-github-tokens-secret"
+  # existingSecretKey: "tokens"
+
+  publicRepos:
+    repositories:
+      - "chaoss/grimoirelab"
+    organizations: []
+
+  privateRepos:
+    repositories:
+      - "mycompany/private-app"
+      - "mycompany/internal-lib"
+    organizations:
+      - "mycompany"
+
+  backends:
+    git: true
+    github: true
+    githubRepo: true
+
+## Persistence for data resiliency
+dataResiliency:
+  enabled: true
+  indexReplicas: 1
+  indexShards: 1
+  backup:
+    enabled: false
+
+opensearch:
+  persistence:
+    size: 50Gi
+
+mariadb:
+  auth:
+    rootPassword: "change-me-in-production"
+    password: "change-me-in-production"
+  persistence:
+    size: 10Gi
